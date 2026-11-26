@@ -2103,7 +2103,7 @@ function cardHTML(s, inGruppe) {
   let gelbeErinnerung = ''
   if (s.hersteller) {
     const erin = herstellerErinnerungDatum(s)
-    gelbeErinnerung = erin <= new Date()
+    gelbeErinnerung = herstellerTageBis(erin) <= 0
       ? `<span style="font-size:11px;color:#dc2626;font-weight:600">⏰ Erinnerung fällig</span>`
       : `<span style="font-size:11px;color:#6d28d9;font-weight:600">⏰ Erinnerung ${erin.toLocaleDateString('de-DE')}</span>`
   } else if (s.prioritaet_farbe === 'gelb' && !s.erledigt && !s.irrelevant) {
@@ -2174,6 +2174,13 @@ function herstellerStandardErinnerung(basis) {
   d.setDate(d.getDate() + 7)
   d.setHours(7, 30, 0, 0)
   return d
+}
+
+// Kalendertage bis zur Erinnerung (0 = heute, negativ = überfällig) – Uhrzeit spielt keine Rolle
+function herstellerTageBis(erin) {
+  const a = new Date(erin); a.setHours(0,0,0,0)
+  const b = new Date(); b.setHours(0,0,0,0)
+  return Math.round((a - b) / 86400000)
 }
 
 function herstellerErinnerungDatum(s) {
@@ -2288,7 +2295,7 @@ function openDetail(id) {
       const seit = s.hersteller_seit ? new Date(s.hersteller_seit) : new Date(s.erstellt_am)
       const tageSeit = Math.floor((new Date() - seit) / 86400000)
       const erin = herstellerErinnerungDatum(s)
-      const faellig = erin <= new Date()
+      const faellig = herstellerTageBis(erin) <= 0
       const erinIso = new Date(erin.getTime() - erin.getTimezoneOffset()*60000).toISOString().split('T')[0]
       const qb = 'font-size:11px;padding:2px 8px;border:1px solid #c4b5fd;border-radius:6px;background:#fff;color:#6d28d9;cursor:pointer'
       const letzteMail = s.hersteller_erinnert_am ? new Date(s.hersteller_erinnert_am).toLocaleDateString('de-DE') : '–'
@@ -2299,7 +2306,7 @@ function openDetail(id) {
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:4px 0">
           Nächste Erinnerung:
           <input type="date" value="${erinIso}" onchange="setzeHerstellerErinnerung('${s.id}', this.value)" style="font-size:12px;padding:2px 6px;border:1px solid #c4b5fd;border-radius:6px">
-          ${faellig ? '<span style="color:#dc2626;font-weight:600">⏰ fällig</span>' : `<span style="color:var(--text3)">(in ${Math.ceil((erin - new Date())/86400000)} Tagen)</span>`}
+          ${faellig ? '<span style="color:#dc2626;font-weight:600">⏰ fällig</span>' : `<span style="color:var(--text3)">(in ${herstellerTageBis(erin)} ${herstellerTageBis(erin)===1?'Tag':'Tagen'})</span>`}
         </div>
         <div style="display:flex;gap:4px;margin-bottom:4px">
           <button style="${qb}" onclick="setzeHerstellerErinnerung('${s.id}', '+3')">+3 Tage</button>
