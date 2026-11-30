@@ -1869,6 +1869,23 @@ function setTab(t) {
   loadStationen()
 }
 
+// ===== Neue Stationen in bestehender Gruppe markieren (pro Browser) =====
+const neuInGruppeIds = new Set()
+function gruppenGesehenLaden() {
+  try {
+    let base = localStorage.getItem('bs_gesehen_basis')
+    if (!base) { base = new Date().toISOString(); localStorage.setItem('bs_gesehen_basis', base) }
+    return { basis: base, map: JSON.parse(localStorage.getItem('bs_gruppe_gesehen') || '{}') }
+  } catch(e) { return { basis: new Date(0).toISOString(), map: {} } }
+}
+function gruppeAlsGesehenMarkieren(key) {
+  try {
+    const map = JSON.parse(localStorage.getItem('bs_gruppe_gesehen') || '{}')
+    map[key] = new Date().toISOString()
+    localStorage.setItem('bs_gruppe_gesehen', JSON.stringify(map))
+  } catch(e) {}
+}
+
 function gruppenBlockHTML(key, gruppierte) {
   const dashboards = [...new Set(gruppierte.map(s => s.kundenname).filter(Boolean))]
   const dashboard = dashboards.length === 1 ? dashboards[0] : (dashboards.join(', ') || '–')
@@ -1889,6 +1906,17 @@ function gruppenBlockHTML(key, gruppierte) {
   // Router-Status
   const grpRouter = gruppierte.some(s=>s.router_online===true) ? `<span style="font-size:12px;color:#16a34a">🟢${ICON_ROUTER}</span>` : gruppierte.some(s=>s.router_online===false) ? `<span style="font-size:12px;color:#dc2626">🔴${ICON_ROUTER}</span>` : ''
   const grpSim = gruppierte.some(s=>s.sim_online===true) ? `<span style="font-size:12px;color:#16a34a">🟢${ICON_SIM}</span>` : gruppierte.some(s=>s.sim_online===false) ? `<span style="font-size:12px;color:#dc2626">🔴${ICON_SIM}</span>` : ''
+  // Neu hinzugekommene Stationen (nur aktive Tabs): erstellt nach dem letzten Aufklappen, Gruppe existierte schon vorher
+  let grpNeu = []
+  if (tab === 'offline' || tab === 'stoerung') {
+    const g = gruppenGesehenLaden()
+    const gesehen = new Date(g.map[key] || g.basis)
+    const alt = gruppierte.some(s => new Date(s.erstellt_am) <= gesehen)
+    grpNeu = alt ? gruppierte.filter(s => new Date(s.erstellt_am) > gesehen) : []
+    grpNeu.forEach(s => neuInGruppeIds.add(s.id))
+  }
+  const grpNeuStyle = grpNeu.length ? 'outline:2px solid #dc2626;outline-offset:-1px;' : ''
+  const grpNeuBadge = grpNeu.length ? `<span class="badge grp-neu-badge" style="background:#fee2e2;color:#dc2626;flex-shrink:0" title="Seit dem letzten Aufklappen neu in dieser Gruppe">🆕 +${grpNeu.length} neu</span>` : ''
   // Neuester Kommentar aus allen Karten der Gruppe
   const grpAktuelleGK = gruppenKommentareOk ? gruppenKommentareAufteilen(key, gruppierte).aktuell : []
   const grpKommentare = [...gruppierte.flatMap(s=>s.kommentare||[]), ...grpAktuelleGK].sort((a,b)=>new Date(b.erstellt_am)-new Date(a.erstellt_am))
@@ -1903,13 +1931,14 @@ function gruppenBlockHTML(key, gruppierte) {
     : ''
 
   return `<div class="gruppe">
-        <div class="card${grpFarbe}${gruppierte.every(s=>selectedCards.has(s.id))?' checked':''}" onclick="klickGruppe('${gruppeId}')" style="cursor:pointer;margin-bottom:4px;padding-bottom:6px">
+        <div class="card${grpFarbe}${gruppierte.every(s=>selectedCards.has(s.id))?' checked':''}" onclick="klickGruppe('${gruppeId}')" id="hdr-${gruppeId}" style="${grpNeuStyle}cursor:pointer;margin-bottom:4px;padding-bottom:6px">
           <input type="checkbox" class="card-checkbox" title="Alle Stationen dieser Gruppe auswählen" onclick="event.stopPropagation();toggleGruppeAuswahl('${grpKey}')" ${gruppierte.every(s=>selectedCards.has(s.id))?'checked':''}>
           <div style="display:flex;align-items:center;gap:6px;justify-content:space-between">
             <div style="display:flex;align-items:center;gap:6px;min-width:0;flex:1;overflow:hidden">
               <span class="badge ${grpBadgeClass}" style="flex-shrink:0">${grpBadgeText}</span>
               <span style="font-weight:500;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${dashboard}</span>
               <span class="badge" style="background:var(--bg3);color:var(--text2);font-size:10px">${gruppierte.length} Stationen</span>
+              ${grpNeuBadge}
               ${grpTb}
             </div>
             <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
@@ -1946,6 +1975,7 @@ function gruppenBlockHTML(key, gruppierte) {
 }
 
 function renderList() {
+  neuInGruppeIds.clear()
   const q = document.getElementById('search').value.toLowerCase()
   const sortMode = document.getElementById('sortierung')?.value || 'farbe'
   const farbOrder = { rot: 0, gelb: 1, gruen: 2, '': 3, null: 3, undefined: 3 }
@@ -2024,6 +2054,12 @@ function klickGruppe(id) {
     const grp = document.getElementById(id)
     const gehoertDazu = grp && grp.querySelector('#card-' + CSS.escape(currentStation.id))
     if (!gehoertDazu) closeDetail()
+  }
+  const hdr = document.getElementById('hdr-' + id)
+  if (hdr && hdr.style.outline && gruppenKeyMap[id]) {
+    gruppeAlsGesehenMarkieren(gruppenKeyMap[id])
+    hdr.style.outline = ''
+    hdr.querySelector('.grp-neu-badge')?.remove()
   }
   toggleGruppe(id)
 }
@@ -2139,6 +2175,7 @@ function cardHTML(s, inGruppe) {
       <div style="display:flex;align-items:center;gap:6px;min-width:0;flex:1;overflow:hidden">
         <span class="badge ${badgeClass}" style="flex-shrink:0">${badgeText}</span>
         ${herstellerBadge}
+        ${inGruppe && neuInGruppeIds.has(id) ? `<span class="badge" style="flex-shrink:0;background:#fee2e2;color:#dc2626">🆕 neu</span>` : ''}
         <span style="font-weight:500;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${s.kundenname||s.bezeichnung||'–'}</span>
         ${tb}
         ${s.hersteller && s.hersteller_ticket ? `<span class="badge" title="Ticketnummer beim Hersteller" style="flex-shrink:0;background:#ede9fe;color:#6d28d9">🏭 #${s.hersteller_ticket}</span>` : ''}
